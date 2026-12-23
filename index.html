@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>K-CRAFT LMS | 定額制DX講座</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{--teal:#0d9488;--navy:#1e3a5f;--bg:#f6f8f9;--card:#fff;--mut:#64748b;--line:#e2e8f0}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;background:var(--bg);color:#1e293b}
+header{background:var(--navy);color:#fff;padding:14px 20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+header h1{font-size:18px;margin:0}header .who{font-size:13px;opacity:.9}
+main{max-width:960px;margin:0 auto;padding:20px 16px 60px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px;margin-bottom:16px}
+button{background:var(--teal);color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:15px;cursor:pointer}
+button.sub{background:#fff;color:var(--teal);border:1px solid var(--teal)}
+button:disabled{opacity:.5}
+input,select{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;margin:6px 0 14px;font-size:15px}
+label{font-size:13px;color:var(--mut)}
+.tabs{display:flex;gap:8px;margin-bottom:16px}.tabs button{flex:1}
+.course h2{margin:0 0 4px;font-size:18px;color:var(--navy)}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin:8px 0}
+.bar i{display:block;height:100%;background:var(--teal)}
+.ch{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 4px;border-top:1px solid var(--line)}
+.ch .t{font-size:15px}.ch .d{font-size:12px;color:var(--mut)}
+.done{color:var(--teal);font-weight:700;font-size:13px;white-space:nowrap}
+video{width:100%;border-radius:12px;background:#000}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;word-break:break-all}
+.err{color:#dc2626;font-size:14px;min-height:20px}
+.cert{border:3px double var(--teal);padding:32px;text-align:center;border-radius:8px;background:#fff}
+.cert h2{color:var(--navy);letter-spacing:.3em}
+.hidden{display:none}
+@media(max-width:600px){.ch{flex-direction:column;align-items:flex-start}}
+</style>
+</head>
+<body>
+<header><h1>K-CRAFT LMS</h1><div class="who" id="who"></div></header>
+<main>
+  <!-- 認証 -->
+  <section id="authView" class="card hidden">
+    <div class="tabs">
+      <button id="tabLogin">ログイン</button>
+      <button id="tabSignup" class="sub">新規登録</button>
+    </div>
+    <div id="loginForm">
+      <label>メールアドレス</label><input id="liEmail" type="email" autocomplete="email">
+      <label>パスワード</label><input id="liPass" type="password" autocomplete="current-password">
+      <button id="btnLogin" style="width:100%">ログイン</button>
+    </div>
+    <div id="signupForm" class="hidden">
+      <label>お名前</label><input id="suName" autocomplete="name">
+      <label>メールアドレス</label><input id="suEmail" type="email" autocomplete="email">
+      <label>パスワード（6文字以上）</label><input id="suPass" type="password" autocomplete="new-password">
+      <label>登録方法</label>
+      <select id="suMode">
+        <option value="join">会社コードで受講者登録</option>
+        <option value="create">会社を新規作成（管理者）</option>
+      </select>
+      <div id="joinBox"><label>会社コード（管理者から受け取ったコード）</label><input id="suCode"></div>
+      <div id="createBox" class="hidden"><label>会社名</label><input id="suTenant"></div>
+      <button id="btnSignup" style="width:100%">登録する</button>
+    </div>
+    <p class="err" id="authErr"></p>
+  </section>
+
+  <!-- メイン -->
+  <section id="mainView" class="hidden">
+    <div class="card" id="tenantInfo"></div>
+    <div id="playerBox" class="card hidden">
+      <h2 id="playerTitle" style="margin-top:0;color:var(--navy)"></h2>
+      <video id="video" controls playsinline></video>
+      <p class="d" id="playerNote" style="color:var(--mut);font-size:13px"></p>
+      <button id="btnClosePlayer" class="sub">一覧に戻る</button>
+    </div>
+    <div id="courses"></div>
+    <div id="adminBox" class="card hidden">
+      <h2 style="color:var(--navy)">管理者メニュー</h2>
+      <p id="joinCodeInfo"></p>
+      <button id="btnLearners" class="sub">受講者の進捗一覧</button>
+      <button id="btnCsv">視聴ログCSV出力</button>
+      <div id="learners" style="margin-top:16px;overflow-x:auto"></div>
+    </div>
+    <div id="certBox"></div>
+    <button id="btnLogout" class="sub">ログアウト</button>
+  </section>
+</main>
+<script>
+const SUPABASE_URL = "https://zqlulsjujzvitzditmyc.supabase.co";
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpxbHVsc2p1anp2aXR6ZGl0bXljIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc5OTg5MzcsImV4cCI6MjExMzU3NDkzN30._kBETg38YbqJOkcIf8-hUQPNfl85d4OxKB-DGT5y5F4";
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const $ = id => document.getElementById(id);
+let profile = null, courses = [], chapters = [], progressMap = {}, currentChapter = null, saveTimer = null, playLogged = false;
+
+function fmt(sec){sec=Math.round(sec||0);const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=sec%60;
+  return h?`${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`:`${m}:${String(s).padStart(2,'0')}`;}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+
+async function logEvent(event, ch){
+  if(!profile) return;
+  const course = ch ? courses.find(c=>c.id===ch.course_id) : null;
+  await sb.from('view_logs').insert({tenant_id:profile.tenant_id,user_id:profile.id,
+    learner_name:profile.name,email:profile.email,event,
+    chapter_id:ch?ch.id:null,
+    chapter_title:ch?`第${ch.chapter_no}章　${ch.title}`:'',
+    category:course?course.name:''});
+}
+
+async function loadAll(){
+  const {data:{user}} = await sb.auth.getUser();
+  if(!user){ showAuth(); return; }
+  let {data:p} = await sb.from('profiles').select('*').eq('id',user.id).single();
+  if(!p){ showAuth('登録情報が未完了です。管理者にお問い合わせください。'); return; }
+  profile = p;
+  const [{data:cs},{data:chs},{data:pr},{data:tn}] = await Promise.all([
+    sb.from('courses').select('*').order('sort_order'),
+    sb.from('chapters').select('*').order('course_id').order('chapter_no'),
+    sb.from('progress').select('*').eq('user_id',profile.id),
+    sb.from('tenants').select('*').eq('id',profile.tenant_id).single()]);
+  courses = cs||[]; chapters = chs||[];
+  progressMap = {}; (pr||[]).forEach(r=>progressMap[r.chapter_id]=r);
+  $('who').textContent = `${profile.name} さん（${tn?tn.name:''}）`;
+  $('tenantInfo').innerHTML = `<b>${esc(tn?tn.name:'')}</b>　${profile.role==='tenant_admin'?'管理者':profile.role==='super_admin'?'スーパー管理者':'受講者'}`;
+  if(profile.role!=='learner'){
+    $('adminBox').classList.remove('hidden');
+    $('joinCodeInfo').innerHTML = tn?`受講者登録用の会社コード：<b>${esc(tn.join_code)}</b>`:'';
+  }
+  renderCourses(); renderCerts();
+  $('authView').classList.add('hidden'); $('mainView').classList.remove('hidden');
+}
+
+function renderCourses(){
+  $('courses').innerHTML = courses.map(c=>{
+    const list = chapters.filter(ch=>ch.course_id===c.id);
+    const done = list.filter(ch=>progressMap[ch.id]?.completed).length;
+    const pct = list.length?Math.round(done/list.length*100):0;
+    return `<div class="card course"><h2>${esc(c.name)}</h2>
+      <div class="d" style="color:var(--mut);font-size:13px">全${list.length}章・修了 ${done}章（${pct}%）</div>
+      <div class="bar"><i style="width:${pct}%"></i></div>
+      ${list.map(ch=>{const p=progressMap[ch.id];return `<div class="ch">
+        <div><div class="t">第${ch.chapter_no}章　${esc(ch.title)}</div>
+        <div class="d">${fmt(ch.actual_seconds||ch.guide_seconds)}${p&&!p.completed&&p.position_seconds>10?`・${fmt(p.position_seconds)}まで視聴済み`:''}</div></div>
+        ${p?.completed?'<span class="done">✓ 修了</span>':''}
+        <button onclick="playChapter('${ch.id}')">${p&&p.position_seconds>10&&!p.completed?'続きから再生':'▶ 再生'}</button>
+      </div>`;}).join('')}</div>`;
+  }).join('');
+}
+
+function renderCerts(){
+  $('certBox').innerHTML = courses.map(c=>{
+    const list = chapters.filter(ch=>ch.course_id===c.id);
+    if(!list.length || !list.every(ch=>progressMap[ch.id]?.completed)) return '';
+    const last = list.map(ch=>progressMap[ch.id].completed_at).sort().pop();
+    return `<div class="card cert"><h2>修了証</h2>
+      <p style="font-size:20px"><b>${esc(profile.name)}</b> 様</p>
+      <p>${esc(c.name)}（全${list.length}章）を修了したことを証明します。</p>
+      <p>${last?new Date(last).toLocaleDateString('ja-JP'):''}</p>
+      <button class="sub" onclick="window.print()">印刷する</button></div>`;
+  }).join('');
+}
+
+async function playChapter(id){
+  const ch = chapters.find(c=>c.id===id); if(!ch) return;
+  currentChapter = ch; playLogged = false;
+  const {data,error} = await sb.storage.from('videos').createSignedUrl(ch.storage_path, 6*3600);
+  if(error){ alert('動画を取得できませんでした: '+error.message); return; }
+  await logEvent('閲覧', ch);
+  $('playerTitle').textContent = `第${ch.chapter_no}章　${ch.title}`;
+  $('playerNote').textContent = ch.detail||'';
+  const v = $('video'); v.src = data.signedUrl;
+  const p = progressMap[ch.id];
+  v.onloadedmetadata = ()=>{ if(p && !p.completed && p.position_seconds>10) v.currentTime = Number(p.position_seconds); };
+  $('playerBox').classList.remove('hidden');
+  $('playerBox').scrollIntoView({behavior:'smooth'});
+  v.play();
+}
+window.playChapter = playChapter;
+
+async function saveProgress(completed){
+  if(!currentChapter||!profile) return;
+  const v=$('video');
+  const row={tenant_id:profile.tenant_id,user_id:profile.id,chapter_id:currentChapter.id,
+    position_seconds:Math.floor(v.currentTime||0),updated_at:new Date().toISOString()};
+  if(completed){row.completed=true;row.completed_at=new Date().toISOString();}
+  const {data} = await sb.from('progress').upsert(row,{onConflict:'user_id,chapter_id'}).select().single();
+  if(data) progressMap[currentChapter.id]=data;
+}
+
+$('video').addEventListener('play', async ()=>{ if(!playLogged){playLogged=true; await logEvent('再生',currentChapter);} });
+$('video').addEventListener('timeupdate', ()=>{ if(!saveTimer){ saveTimer=setTimeout(()=>{saveTimer=null;saveProgress(false);},15000);} });
+$('video').addEventListener('pause', ()=>saveProgress(false));
+$('video').addEventListener('ended', async ()=>{
+  await saveProgress(true); await logEvent('完了',currentChapter);
+  renderCourses(); renderCerts();
+  $('playerNote').textContent='この章は修了しました。お疲れさまでした。';
+});
+$('btnClosePlayer').onclick = async ()=>{ const v=$('video'); v.pause(); await saveProgress(false);
+  $('playerBox').classList.add('hidden'); renderCourses(); };
+
+function showAuth(msg){ $('mainView').classList.add('hidden'); $('authView').classList.remove('hidden');
+  if(msg) $('authErr').textContent=msg; }
+$('tabLogin').onclick=()=>{$('loginForm').classList.remove('hidden');$('signupForm').classList.add('hidden');
+  $('tabLogin').classList.remove('sub');$('tabSignup').classList.add('sub');};
+$('tabSignup').onclick=()=>{$('signupForm').classList.remove('hidden');$('loginForm').classList.add('hidden');
+  $('tabSignup').classList.remove('sub');$('tabLogin').classList.add('sub');};
+$('suMode').onchange=e=>{const join=e.target.value==='join';
+  $('joinBox').classList.toggle('hidden',!join);$('createBox').classList.toggle('hidden',join);};
+
+$('btnLogin').onclick=async()=>{
+  $('authErr').textContent='';
+  const {error}=await sb.auth.signInWithPassword({email:$('liEmail').value.trim(),password:$('liPass').value});
+  if(error){$('authErr').textContent='ログインできませんでした: '+error.message;return;}
+  await loadAll(); await logEvent('ログイン');
+};
+$('btnSignup').onclick=async()=>{
+  $('authErr').textContent='';
+  const {data,error}=await sb.auth.signUp({email:$('suEmail').value.trim(),password:$('suPass').value});
+  if(error){$('authErr').textContent='登録できませんでした: '+error.message;return;}
+  if(!data.session){ const r=await sb.auth.signInWithPassword({email:$('suEmail').value.trim(),password:$('suPass').value});
+    if(r.error){$('authErr').textContent='登録後のログインに失敗しました';return;} }
+  const join=$('suMode').value==='join';
+  const {error:e2}=await sb.rpc('register_profile',{p_name:$('suName').value.trim(),
+    p_join_code:join?$('suCode').value.trim():null,
+    p_tenant_name:join?null:$('suTenant').value.trim()});
+  if(e2){$('authErr').textContent='登録情報の保存に失敗しました: '+e2.message;return;}
+  await loadAll();
+};
+$('btnLogout').onclick=async()=>{ await logEvent('ログアウト'); await sb.auth.signOut(); location.reload(); };
+
+$('btnLearners').onclick=async()=>{
+  const [{data:ps},{data:pr}] = await Promise.all([
+    sb.from('profiles').select('*').eq('tenant_id',profile.tenant_id).order('created_at'),
+    sb.from('progress').select('*').eq('tenant_id',profile.tenant_id)]);
+  const byUser={}; (pr||[]).forEach(r=>{(byUser[r.user_id]??=[]).push(r);});
+  $('learners').innerHTML=`<table><tr><th>受講者名</th><th>メール</th><th>権限</th>${courses.map(c=>`<th>${esc(c.name.split('を')[0])}</th>`).join('')}</tr>
+    ${(ps||[]).map(p=>`<tr><td>${esc(p.name)}</td><td>${esc(p.email)}</td><td>${esc(p.role)}</td>
+      ${courses.map(c=>{const list=chapters.filter(ch=>ch.course_id===c.id);
+        const done=list.filter(ch=>(byUser[p.id]||[]).some(r=>r.chapter_id===ch.id&&r.completed)).length;
+        return `<td>${done}/${list.length}章</td>`;}).join('')}</tr>`).join('')}</table>`;
+};
+
+$('btnCsv').onclick=async()=>{
+  let rows=[],from=0;
+  while(true){
+    const {data,error}=await sb.from('view_logs').select('*')
+      .eq('tenant_id',profile.tenant_id).order('created_at').range(from,from+999);
+    if(error){alert(error.message);return;}
+    rows=rows.concat(data||[]); if(!data||data.length<1000)break; from+=1000;
+  }
+  const head=['受講者名','メールアドレス','視聴日時','イベント','タイトル','カテゴリ'];
+  const csv=[head.join(',')].concat(rows.map(r=>[r.learner_name,r.email,
+    new Date(r.created_at).toLocaleString('ja-JP'),r.event,r.chapter_title,r.category]
+    .map(x=>`"${String(x??'').replace(/"/g,'""')}"`).join(','))).join('\r\n');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv'}));
+  a.download='視聴ログ.csv'; a.click();
+};
+
+loadAll();
+</script>
+</body>
+</html>
