@@ -167,8 +167,9 @@ async function playChapter(id){
   await logEvent('閲覧', ch);
   $('playerTitle').textContent = `第${ch.chapter_no}章　${ch.title}`;
   $('playerNote').textContent = ch.detail||'';
-  const v = $('video'); v.src = data.signedUrl;
+  const v = $('video'); v.src = data.signedUrl; v.playbackRate = 1;
   const p = progressMap[ch.id];
+  maxWatched = (p && p.position_seconds) ? Number(p.position_seconds) : 0;
   v.onloadedmetadata = ()=>{ if(p && !p.completed && p.position_seconds>10) v.currentTime = Number(p.position_seconds); };
   $('playerBox').classList.remove('hidden');
   $('playerBox').scrollIntoView({behavior:'smooth'});
@@ -186,8 +187,16 @@ async function saveProgress(completed){
   if(data) progressMap[currentChapter.id]=data;
 }
 
+let maxWatched = 0;
 $('video').addEventListener('play', async ()=>{ if(!playLogged){playLogged=true; await logEvent('再生',currentChapter);} });
-$('video').addEventListener('timeupdate', ()=>{ if(!saveTimer){ saveTimer=setTimeout(()=>{saveTimer=null;saveProgress(false);},15000);} });
+$('video').addEventListener('timeupdate', ()=>{ const v=$('video');
+  if(v.currentTime>maxWatched) maxWatched=v.currentTime;
+  if(!saveTimer){ saveTimer=setTimeout(()=>{saveTimer=null;saveProgress(false);},15000);} });
+// 早送り不可: 視聴済みの位置より先へは進めない（巻き戻しは可）。再生速度も1倍固定。
+$('video').addEventListener('seeking', ()=>{ const v=$('video');
+  if(v.currentTime>maxWatched+2) v.currentTime=maxWatched; });
+$('video').addEventListener('ratechange', ()=>{ const v=$('video');
+  if(v.playbackRate!==1) v.playbackRate=1; });
 $('video').addEventListener('pause', ()=>saveProgress(false));
 $('video').addEventListener('ended', async ()=>{
   await saveProgress(true); await logEvent('完了',currentChapter);
