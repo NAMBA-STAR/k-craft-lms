@@ -78,6 +78,7 @@ th,td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;word-b
       <h2 style="color:var(--navy)">管理者メニュー</h2>
       <p id="joinCodeInfo"></p>
       <button id="btnLearners" class="sub">受講者の進捗一覧</button>
+      <button id="btnProgressPrint" class="sub">受講進捗一覧（印刷・PDF）</button>
       <button id="btnCsv">視聴ログCSV出力</button>
       <div id="learners" style="margin-top:16px;overflow-x:auto"></div>
     </div>
@@ -246,6 +247,54 @@ $('btnLearners').onclick=async()=>{
       ${courses.map(c=>{const list=chapters.filter(ch=>ch.course_id===c.id);
         const done=list.filter(ch=>(byUser[p.id]||[]).some(r=>r.chapter_id===ch.id&&r.completed)).length;
         return `<td>${done}/${list.length}章</td>`;}).join('')}</tr>`).join('')}</table>`;
+};
+
+// 受講進捗一覧（支給申請の証拠形式）: 氏名・コース別進捗率・受講済合計・進捗率・受講時間計・受講修了日
+$('btnProgressPrint').onclick=async()=>{
+  const [{data:ps},{data:pr},{data:tn}] = await Promise.all([
+    sb.from('profiles').select('*').eq('tenant_id',profile.tenant_id).order('created_at'),
+    sb.from('progress').select('*').eq('tenant_id',profile.tenant_id),
+    sb.from('tenants').select('*').eq('id',profile.tenant_id).single()]);
+  const byUser={}; (pr||[]).forEach(r=>{(byUser[r.user_id]??={})[r.chapter_id]=r;});
+  const today=new Date().toLocaleDateString('ja-JP',{year:'numeric',month:'numeric',day:'numeric'});
+  const rows=(ps||[]).filter(p=>p.role!=='super_admin').map((p,i)=>{
+    const mine=byUser[p.id]||{};
+    const per=courses.map(c=>{const list=chapters.filter(ch=>ch.course_id===c.id);
+      const done=list.filter(ch=>mine[ch.id]?.completed).length;
+      return list.length?Math.round(done/list.length*100):0;});
+    const doneTotal=chapters.filter(ch=>mine[ch.id]?.completed).length;
+    const pct=chapters.length?Math.round(doneTotal/chapters.length*100):0;
+    let secs=0; chapters.forEach(ch=>{const r=mine[ch.id]; if(!r)return;
+      secs+= r.completed ? (ch.actual_seconds||ch.guide_seconds||0) : (r.position_seconds||0);});
+    let finish='';
+    if(doneTotal===chapters.length && chapters.length){
+      const last=chapters.map(ch=>mine[ch.id].completed_at).sort().pop();
+      const d=new Date(last);
+      finish=`${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2,'0')}`;
+    }
+    return `<tr><td>${i+1} ${esc(p.name)}</td>${per.map(x=>`<td class="n">${x}%</td>`).join('')}
+      <td class="n">${doneTotal}</td><td class="n">${pct}%</td><td class="n">${fmt(secs)}</td><td class="n">${finish}</td></tr>`;
+  }).join('');
+  const w=window.open('','_blank');
+  w.document.write(`<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8">
+    <title>受講進捗一覧</title><style>
+    body{font-family:"Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif;margin:32px;color:#111}
+    h1{font-size:20px;margin:0 0 4px}.date{text-align:right;font-size:14px;margin-bottom:12px}
+    .tn{font-size:14px;margin-bottom:16px}
+    table{width:100%;border-collapse:collapse;font-size:14px}
+    th{background:#444;color:#fff;padding:8px;text-align:left}
+    td{padding:8px;border-bottom:1px solid #999}
+    .n{text-align:right;white-space:nowrap}
+    @media print{button{display:none}}
+    </style></head><body>
+    <h1>定額制DX講座　受講進捗一覧</h1>
+    <div class="date">${today}</div>
+    <div class="tn">${esc(tn?tn.name:'')} 御中</div>
+    <table><tr><th>氏名</th>${courses.map(c=>`<th>${esc(c.name.split('を')[0])}</th>`).join('')}
+    <th>受講済合計</th><th>進捗率</th><th>受講時間計</th><th>受講修了日</th></tr>${rows}</table>
+    <p><button onclick="window.print()">印刷・PDF保存</button></p>
+    </body></html>`);
+  w.document.close();
 };
 
 $('btnCsv').onclick=async()=>{
