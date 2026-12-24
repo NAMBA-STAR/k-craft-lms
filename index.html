@@ -84,6 +84,12 @@ th,td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;word-b
       <div id="learners" style="margin-top:16px;overflow-x:auto"></div>
     </div>
     <div id="certBox"></div>
+    <div class="card">
+      <h2 style="color:var(--navy)">パスワード変更</h2>
+      <label>新しいパスワード（6文字以上）</label><input id="newPass" type="password" autocomplete="new-password">
+      <button id="btnChangePass" class="sub">パスワードを変更する</button>
+      <p id="passMsg" style="font-size:13px;color:var(--mut)"></p>
+    </div>
     <button id="btnLogout" class="sub">ログアウト</button>
   </section>
 </main>
@@ -244,6 +250,13 @@ $('btnSignup').onclick=async()=>{
   await loadAll();
 };
 $('btnLogout').onclick=async()=>{ await logEvent('ログアウト'); await sb.auth.signOut(); location.reload(); };
+$('btnChangePass').onclick=async()=>{
+  const pw=$('newPass').value;
+  if(pw.length<6){$('passMsg').textContent='パスワードは6文字以上で入力してください。';return;}
+  const {error}=await sb.auth.updateUser({password:pw});
+  $('passMsg').textContent=error?('変更できませんでした: '+error.message):'パスワードを変更しました。次回から新しいパスワードでログインしてください。';
+  if(!error)$('newPass').value='';
+};
 
 $('btnLearners').onclick=async()=>{
   const [{data:ps},{data:pr}] = await Promise.all([
